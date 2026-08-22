@@ -1,5 +1,7 @@
 from http import client as http_client
+from importlib import import_module
 
+from django.conf import settings
 from django.urls import reverse
 
 from oscar.test.factories import create_order
@@ -8,6 +10,15 @@ from oscar.test.testcases import WebTestCase
 
 class TestAnAnonymousUser(WebTestCase):
     is_anonymous = True
+
+    def set_session_email(self, email):
+        # self.app.session can't be written to until a session cookie
+        # exists, so build the session directly and attach its cookie.
+        engine = import_module(settings.SESSION_ENGINE)
+        session = engine.SessionStore()
+        session["anon_order_email"] = email
+        session.save()
+        self.app.set_cookie(settings.SESSION_COOKIE_NAME, session.session_key)
 
     def test_gets_a_404_when_requesting_an_unknown_order(self):
         path = reverse(
@@ -22,8 +33,7 @@ class TestAnAnonymousUser(WebTestCase):
             "customer:anon-order",
             kwargs={"order_number": order.number, "hash": order.verification_hash()},
         )
-        # Set the session email to match the order's email
-        self.app.session["anon_order_email"] = order.email
+        self.set_session_email(order.email)
         response = self.app.get(path)
         self.assertEqual(http_client.OK, response.status_code)
 
@@ -32,7 +42,6 @@ class TestAnAnonymousUser(WebTestCase):
         path = reverse(
             "customer:anon-order", kwargs={"order_number": order.number, "hash": "bad"}
         )
-        # Set the session email to match the order's email
-        self.app.session["anon_order_email"] = order.email
+        self.set_session_email(order.email)
         response = self.app.get(path, status="*")
         self.assertEqual(http_client.NOT_FOUND, response.status_code)
